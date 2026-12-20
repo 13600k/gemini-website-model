@@ -1,0 +1,276 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Mock Gemini — Neon Guard test</title>
+<style>
+  body { margin: 0; font: 14px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background: #f1f3f4; color: #1f1f1f; }
+  #app { max-width: 720px; margin: 60px auto; padding: 16px; }
+  h1 { font-size: 15px; color: #5f6368; font-weight: 500; }
+  .composer { display: flex; align-items: center; gap: 10px; padding: 10px 14px; background: #fff; border-radius: 24px; box-shadow: 0 1px 4px rgba(0,0,0,.15); }
+  .composer button { border: 0; background: #e8f0fe; color: #1967d2; padding: 8px 12px; border-radius: 16px; font: inherit; font-weight: 600; cursor: pointer; }
+  .mock-controls { margin-top: 24px; display: flex; flex-wrap: wrap; gap: 8px; }
+  .mock-controls button { border: 1px solid #dadce0; background: #fff; padding: 7px 10px; border-radius: 8px; font: inherit; cursor: pointer; }
+  #info { margin-top: 14px; font-family: ui-monospace, Menlo, monospace; font-size: 12px; white-space: pre-wrap; color: #3c4043; }
+  #portal { position: fixed; right: 24px; bottom: 110px; }
+  [role="menu"] { width: 230px; background: #fff; border-radius: 10px; box-shadow: 0 2px 10px rgba(0,0,0,.25); padding: 6px; margin-top: 6px; }
+  [role="menuitemradio"], [role="menuitem"] { padding: 8px 10px; border-radius: 6px; cursor: pointer; display: block; }
+  [role="menuitemradio"]:hover, [role="menuitem"]:hover { background: #f1f3f4; }
+  .label { font-weight: 500; }
+  .sublabel { color: #5f6368; font-size: 12px; }
+</style>
+</head>
+<body>
+<div id="app">
+  <h1>Mock Gemini composer <span id="variantLabel"></span></h1>
+  <div class="composer" id="composer"></div>
+  <div class="mock-controls">
+    <button id="drift-both">Drift: Helium · Low</button>
+    <button id="drift-effort">Drift: effort Medium</button>
+    <button id="drift-model">Drift: Auto · High</button>
+    <button id="set-ok">Set Neon · High</button>
+  </div>
+  <div id="info"></div>
+</div>
+<div id="portal"></div>
+
+<script>
+/* Stub of the tiny slice of the extension API content.js uses. */
+window.__mockMessages = [];
+window.__mockEnabled = true;
+window.chrome = {
+  runtime: {
+    id: 'mock',
+    sendMessage: msg => { window.__mockMessages.push(msg); window.__lastMsg = msg; return Promise.resolve(); },
+    onMessage: { addListener: () => {} }
+  },
+  storage: {
+    sync: { get: defaults => Promise.resolve({ enabled: window.__mockEnabled !== false }), set: () => Promise.resolve() },
+    onChanged: { addListener: () => {} }
+  }
+};
+
+(function () {
+  const params = new URLSearchParams(location.search);
+  const VARIANT = params.get('variant') === 'b' ? 'b' : 'a';
+  const INIT = params.get('state') === 'ok' ? 'ok' : 'drift';
+  document.getElementById('variantLabel').textContent = '— variant ' + VARIANT.toUpperCase();
+
+  const MODELS = [
+    { id: '8c46e95b1a07cecc', name: 'Auto', label: 'Auto', sub: 'Adapts to your needs' },
+    { id: '56fdd199312815e2', name: 'Helium', label: 'Everyday help', sub: 'Helium' },
+    { id: 'e6fa609c3fa255c0', name: 'Neon', label: 'Deeper analysis', sub: 'Neon' },
+    { id: 'upsell_MODE_CATEGORY_ULTRA', name: 'Carbon', label: 'Code & complex work', sub: 'Carbon', locked: true }
+  ];
+  const EFFORTS = [
+    { name: 'Low', sub: 'Fast and efficient' },
+    { name: 'Medium', sub: 'Balanced depth' },
+    { name: 'High', sub: 'Extra thorough' }
+  ];
+
+  let state = INIT === 'ok' ? { model: 'Neon', effort: 'High' } : { model: 'Helium', effort: 'Low' };
+  let openMenu = null; // null | 'mode' | 'thinking'
+  let menuToken = 0;
+  const clicks = { model: 0, effort: 0, thinkingRow: 0 };
+
+  const delay = ms => new Promise(r => setTimeout(r, ms));
+  const el = (tag, attrs, children) => {
+    const n = document.createElement(tag);
+    if (attrs) for (const k in attrs) {
+      if (k === 'text') n.textContent = attrs[k];
+      else if (k === 'className') n.className = attrs[k];
+      else n.setAttribute(k, attrs[k]);
+    }
+    if (children) for (const c of children) n.appendChild(c);
+    return n;
+  };
+
+  function closeMenus() {
+    menuToken++;
+    openMenu = null;
+    renderPortal();
+  }
+
+  function openModeMenu() {
+    const tok = ++menuToken;
+    openMenu = null;
+    renderPortal();
+    setTimeout(() => {
+      if (tok !== menuToken) return;
+      openMenu = 'mode';
+      renderPortal();
+    }, VARIANT === 'a' ? 420 : 200);
+  }
+
+  function openThinkingMenu() {
+    const tok = menuToken;
+    setTimeout(() => {
+      if (tok !== menuToken || openMenu !== 'mode') return;
+      openMenu = 'thinking';
+      renderPortal();
+    }, 180);
+  }
+
+  function renderComposer() {
+    const composer = document.getElementById('composer');
+    composer.innerHTML = '';
+    const showEffort = state.effort !== 'Low';
+    const chip = state.model + (showEffort ? ' ' + state.effort : '');
+    const btn = el('button', { type: 'button' });
+    if (VARIANT === 'a') {
+      btn.setAttribute('aria-label', 'Open mode picker, currently ' + chip);
+      const m = el('span', { text: state.model });
+      btn.appendChild(m);
+      if (showEffort) {
+        btn.appendChild(document.createTextNode('\n'));
+        btn.appendChild(el('span', { text: state.effort }));
+      }
+    } else {
+      btn.setAttribute('aria-label', 'Selected model: ' + chip);
+      btn.textContent = chip;
+    }
+    btn.addEventListener('click', () => {
+      if (openMenu) closeMenus();
+      else openModeMenu();
+    });
+    composer.appendChild(btn);
+    renderInfo();
+  }
+
+  function modelItem(m, checked) {
+    if (VARIANT === 'a') {
+      const item = el('gem-menu-item', {
+        role: 'menuitemradio',
+        'data-mode-id': m.id,
+        'data-test-id': 'bard-mode-option-' + m.id,
+        'aria-checked': String(checked),
+        'data-active': String(checked)
+      }, [
+        el('div', { className: 'label-container' }, [
+          el('span', { className: 'label', text: m.label }),
+          el('div', { className: 'sublabel', text: m.sub })
+        ])
+      ]);
+      item.addEventListener('click', () => pickModel(m));
+      return item;
+    }
+    const text = (checked ? 'check_small ' : '') + (m.locked ? 'lock ' : '') + m.label + ' ' + m.sub;
+    const item = el('div', {
+      role: 'menuitemradio',
+      'data-test-id': 'bard-mode-option-' + m.id,
+      'aria-checked': String(checked),
+      text
+    });
+    item.addEventListener('click', () => pickModel(m));
+    return item;
+  }
+
+  function pickModel(m) {
+    if (m.locked) return;
+    clicks.model++;
+    state = { model: m.name, effort: state.effort };
+    closeMenus();
+    renderComposer();
+  }
+
+  function thinkingRow() {
+    if (VARIANT === 'a') {
+      const row = el('gem-menu-item', {
+        value: 'thinking_level', role: 'menuitem', 'aria-haspopup': 'true',
+        'aria-expanded': String(openMenu === 'thinking')
+      }, [
+        el('div', { className: 'label-container' }, [el('span', { className: 'label', text: 'Thinking level' })])
+      ]);
+      row.addEventListener('click', () => { clicks.thinkingRow++; openThinkingMenu(); });
+      return row;
+    }
+    const row = el('div', {
+      role: 'menuitem', 'aria-haspopup': 'menu',
+      'aria-expanded': String(openMenu === 'thinking'),
+      text: 'Thinking level ' + state.effort + ' keyboard_arrow_right'
+    });
+    row.addEventListener('click', () => { clicks.thinkingRow++; openThinkingMenu(); });
+    return row;
+  }
+
+  function effortItem(eff, checked) {
+    const item = el(VARIANT === 'a' ? 'gem-menu-item' : 'div', {
+      role: 'menuitemradio',
+      'aria-checked': String(checked)
+    }, VARIANT === 'a' ? [
+      el('div', { className: 'label-container' }, [
+        el('span', { className: 'label', text: eff.name }),
+        el('div', { className: 'sublabel', text: eff.sub })
+      ])
+    ] : null);
+    if (VARIANT === 'b') {
+      item.textContent = (checked ? 'check_small ' : '') + eff.name + ' ' + eff.sub;
+    }
+    item.addEventListener('click', () => {
+      clicks.effort++;
+      state = { model: state.model, effort: eff.name };
+      closeMenus();
+      renderComposer();
+    });
+    return item;
+  }
+
+  function renderPortal() {
+    const portal = document.getElementById('portal');
+    portal.innerHTML = '';
+    if (!openMenu) return;
+    if (VARIANT === 'a') {
+      const menu = el('gem-menu', { role: 'menu', 'data-test-id': 'gem-mode-menu', 'data-visible': 'true' });
+      for (const m of MODELS) menu.appendChild(modelItem(m, m.name === state.model));
+      menu.appendChild(el('mat-divider', { role: 'separator' }));
+      menu.appendChild(thinkingRow());
+      portal.appendChild(menu);
+      if (openMenu === 'thinking') {
+        const sub = el('gem-menu', { role: 'menu', 'data-visible': 'true' });
+        for (const eff of EFFORTS) sub.appendChild(effortItem(eff, eff.name === state.effort));
+        portal.appendChild(sub);
+      }
+    } else {
+      const menu = el('div', { role: 'menu' });
+      for (const m of MODELS) menu.appendChild(modelItem(m, m.name === state.model));
+      menu.appendChild(thinkingRow());
+      portal.appendChild(menu);
+      if (openMenu === 'thinking') {
+        const sub = el('div', { role: 'menu' });
+        for (const eff of EFFORTS) sub.appendChild(effortItem(eff, eff.name === state.effort));
+        portal.appendChild(sub);
+      }
+    }
+  }
+
+  function renderInfo() {
+    const b = document.querySelector('#composer button');
+    document.getElementById('info').textContent =
+      'state: ' + JSON.stringify(state) +
+      '\npicker aria-label: ' + (b ? b.getAttribute('aria-label') : '(none)') +
+      '\nclicks: ' + JSON.stringify(clicks);
+    window.__mockInfo = { state: { ...state }, clicks: { ...clicks }, openMenu };
+  }
+
+  window.__mock = {
+    variant: VARIANT,
+    getState: () => ({ ...state }),
+    getClicks: () => ({ ...clicks }),
+    isMenuOpen: () => openMenu,
+    setState: (model, effort) => { state = { model, effort }; closeMenus(); renderComposer(); },
+    setEnabled: v => { window.__mockEnabled = v !== false; }
+  };
+
+  document.getElementById('drift-both').addEventListener('click', () => window.__mock.setState('Helium', 'Low'));
+  document.getElementById('drift-effort').addEventListener('click', () => window.__mock.setState(state.model, 'Medium'));
+  document.getElementById('drift-model').addEventListener('click', () => window.__mock.setState('Auto', 'High'));
+  document.getElementById('set-ok').addEventListener('click', () => window.__mock.setState('Neon', 'High'));
+
+  renderComposer();
+  renderPortal();
+  renderInfo();
+})();
+</script>
+<script src="../extension/content.js"></script>
+</body>
+</html>

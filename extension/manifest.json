@@ -1,0 +1,22 @@
+{
+  "manifest_version": 3,
+  "name": "Gemini Neon Guard",
+  "version": "1.0.0",
+  "description": "Keeps Gemini on Neon with High thinking effort and auto-fixes silent reverts.",
+  "permissions": ["storage", "activeTab", "scripting"],
+  "host_permissions": ["https://gemini.google.com/*"],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "Gemini Neon Guard",
+    "default_popup": "popup.html"
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://gemini.google.com/*"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}
